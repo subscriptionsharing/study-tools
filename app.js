@@ -1,6 +1,7 @@
 import { auth, db, A, F } from "./firebase.js";
 import { BRANDS, DEFAULT_BRAND } from "./config.js";
 import { h, fmt, status } from "./ui.js";
+import { renderRich } from "./richtext.js";
 
 const $ = (s) => document.querySelector(s);
 const app = $("#app"), nav = $("#nav");
@@ -170,7 +171,14 @@ async function openPage(p) {
   try {
     const s = await F.getDoc(F.doc(db, "pageContent", p.id));
     $("#rTitle").textContent = p.title;
-    $("#rBody").replaceChildren(linkify(s.data().body));
+    const d = s.data();
+    if (d.html) {                                   // new rich pages
+      $("#rBody").style.whiteSpace = "normal";
+      $("#rBody").replaceChildren(await renderRich(d.html, d.creds || {}));
+    } else {                                        // older plain-text pages
+      $("#rBody").style.whiteSpace = "pre-wrap";
+      $("#rBody").replaceChildren(linkify(d.body || ""));
+    }
     $("#reader").classList.remove("hidden");
   } catch {
     alert("Your access to this page has expired or isn't active.");

@@ -1,6 +1,7 @@
 import { auth, db, A, F } from "./firebase.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { BRANDS, DEFAULT_PASSWORD, firebaseConfig } from "./config.js";
+import { createEditor, sanitize, legacyToHtml } from "./richtext.js";
 import { h, DAY, daysLeft, fmt, status, DURATIONS } from "./ui.js";
 
 const app = document.querySelector("#app");
@@ -219,24 +220,45 @@ function vPages() {
     order: h("input", { type: "number", placeholder: "Order (1, 2, 3…)" }),
     summary: h("input", { placeholder: "Short description shown before purchase" }),
     brand: h("select", {}, h("option", { value: "both" }, "Show on: both websites"), Object.entries(BRANDS).map(([k, b]) => h("option", { value: k }, "Show only on: " + b.name))),
-    body: h("textarea", { placeholder: "The full page content (plain text)" })
+    cemail: h("input", { placeholder: "Login email (optional) - shown where you put {{email}}" }),
+    cpass: h("input", { placeholder: "Login password (optional) - shown where you put {{password}}" })
   };
-  if (editing) { f.id.value = editing.id; f.title.value = editing.title || ""; f.order.value = editing.order ?? ""; f.summary.value = editing.summary || ""; f.body.value = editing.body || ""; f.brand.value = editing.brand || "both"; }
+  const editor = createEditor();
+  if (editing) { f.id.value = editing.id; f.title.value = editing.title || ""; f.order.value = editing.order ?? ""; f.summary.value = editing.summary || ""; f.brand.value = editing.brand || "both";
+    if (editing.html) {
+      editor.setHtml(editing.html);
+      f.cemail.value = editing.creds?.email || ""; f.cpass.value = editing.creds?.password || "";
+    } else {
+      // an older plain-text page: convert it, and move the login into the two boxes
+      const lg = legacyToHtml(editing.body || "");
+      editor.setHtml(lg.html);
+      f.cemail.value = lg.creds.email; f.cpass.value = lg.creds.password;
+    }
+  }
   const msg = h("p", { class: "muted" });
   const form = h("form", { class: "card form-grid", onsubmit: async (e) => {
-    e.preventDefault();
-    const id = f.id.value.trim().toLowerCase().replace(/[^a-z0-9-_]/g, "-");
-    await F.setDoc(F.doc(db, "pages", id), { title: f.title.value.trim(), summary: f.summary.value.trim(), order: +f.order.value || 0, brand: f.brand.value });
-    await F.setDoc(F.doc(db, "pageContent", id), { body: f.body.value });
-    editing = null; refresh();
-  } }, h("h2", {}, editing ? "Edit page" : "Add a page"), f.id, f.title, f.order, f.summary, f.brand, f.body, msg,
+    e.preventDefault(); msg.className = "err"; msg.textContent = "";
+    try {
+      const id = f.id.value.trim().toLowerCase().replace(/[^a-z0-9-_]/g, "-");
+      const html = await sanitize(editor.getHtml(), true);
+      if (new Blob([html]).size > 950000) { msg.textContent = "The page is too big. Remove or shrink some pictures."; return; }
+      const creds = {};
+      if (f.cemail.value.trim()) creds.email = f.cemail.value.trim();
+      if (f.cpass.value.trim()) creds.password = f.cpass.value.trim();
+      await F.setDoc(F.doc(db, "pages", id), { title: f.title.value.trim(), summary: f.summary.value.trim(), order: +f.order.value || 0, brand: f.brand.value });
+      await F.setDoc(F.doc(db, "pageContent", id), Object.keys(creds).length ? { html, creds } : { html });
+      editing = null; refresh();
+    } catch (x) { msg.textContent = x.message; }
+  } }, h("h2", {}, editing ? "Edit page" : "Add a page"), f.id, f.title, f.order, f.summary, f.brand,
+    h("p", { class: "muted" }, "Paste your text and pictures from Google Docs below, or use the buttons. To show a login with Copy buttons, put {{email}} and {{password}} in the text and fill the two boxes."),
+    editor.el, f.cemail, f.cpass, msg,
     h("button", { class: "btn" }, "Save page"),
     editing ? h("button", { type: "button", class: "btn sec", onclick: () => { editing = null; render(); } }, "Cancel") : null);
   const list = h("div", { class: "card" }, h("h2", {}, "Your pages"),
     pages.map((p) => h("div", { class: "row" }, h("div", { class: "grow" }, h("b", {}, p.title), h("div", { class: "muted" }, p.id + " · " + (p.brand && p.brand !== "both" ? (BRANDS[p.brand]?.name || p.brand) : "both websites"))),
       h("button", { class: "btn sec sm", onclick: async () => {
         const c = await F.getDoc(F.doc(db, "pageContent", p.id));
-        editing = { ...p, body: c.exists() ? c.data().body : "" }; render(); window.scrollTo(0, 0);
+        editing = { ...p, ...(c.exists() ? c.data() : {}) }; render(); window.scrollTo(0, 0);
       } }, "Edit"), " ",
       h("button", { class: "btn bad sm", onclick: async () => {
         if (!confirm("Delete this page and its content?")) return;
