@@ -6,6 +6,8 @@ import { renderRich } from "./richtext.js";
 const $ = (s) => document.querySelector(s);
 const app = $("#app"), nav = $("#nav");
 $("#closeReader").onclick = () => $("#reader").classList.add("hidden");
+$("#reader").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.classList.add("hidden"); });
+let isAdmin = false;
 
 let user = null, me = {}, pages = [], access = {};
 let brandKey = DEFAULT_BRAND, BRAND = BRANDS[DEFAULT_BRAND];
@@ -23,11 +25,11 @@ A.onAuthStateChanged(auth, async (u) => {
 function renderNav() {
   nav.replaceChildren();
   if (!user) return;
-  nav.append(
+  nav.append(...[
     h("span", { class: "muted" }, user.email),
-    h("a", { href: "admin.html" }, "Admin"),
+    isAdmin ? h("a", { href: "admin.html" }, "Admin") : null,
     h("button", { class: "btn sec sm", onclick: () => A.signOut(auth) }, "Log out")
-  );
+  ].filter(Boolean));
 }
 
 async function load() {
@@ -37,6 +39,9 @@ async function load() {
   brandKey = BRANDS[me.brand] ? me.brand : DEFAULT_BRAND;
   BRAND = BRANDS[brandKey];
   titleFor(BRAND.name);
+
+  try { isAdmin = (await F.getDoc(F.doc(db, "admins", user.uid))).exists(); } catch { isAdmin = false; }
+  renderNav();
 
   const ps = await F.getDocs(F.collection(db, "pages"));
   pages = ps.docs.map((d) => ({ id: d.id, ...d.data() }))
@@ -115,7 +120,7 @@ function renderDash() {
         soon.map((p) => h("div", {}, `“${p.title}” – ${status(access[p.id]).t}. Contact us to renew.`)))
     : null;
 
-  const myList = h("div", { class: "card" }, h("h2", {}, "My pages"),
+  const myList = h("div", { class: "card" }, h("h2", {}, "My products"),
     mine.length ? mine.map((p) => {
       const s = status(access[p.id]);
       return h("div", { class: "row" },
@@ -123,12 +128,12 @@ function renderDash() {
           h("div", { class: "muted" }, `${s.k === "expired" ? "Expired on" : "Access until"} ${fmt(access[p.id])}`)),
         h("span", { class: "badge " + s.k }, s.t),
         h("button", { class: "btn sm", disabled: s.k === "expired", onclick: () => openPage(p) }, "Open"));
-    }) : h("p", { class: "muted" }, "You don't have access to any page yet. Contact us below."));
+    }) : h("p", { class: "muted" }, "You don't have access to any product yet. Contact us below."));
 
   const aBtn = "display:inline-block;text-decoration:none;";
   const waLink = (text) => "https://wa.me/" + BRAND.whatsapp.replace(/\D/g, "").replace(/^0/, "880") + (text ? "?text=" + encodeURIComponent(text) : "");
   const contact = h("div", { class: "card" }, h("h2", {}, "Want to buy or renew?"),
-    h("p", { class: "muted" }, "Message us on WhatsApp or our Facebook page. Tell us which pages and how long you need, and the email you log in with: ", h("b", {}, user.email)),
+    h("p", { class: "muted" }, "Message us on WhatsApp or our Facebook page. Tell us which products and how long you need, and the email you log in with: ", h("b", {}, user.email)),
     h("div", { class: "row" },
       h("div", { class: "grow" }, h("b", {}, BRAND.name), h("div", { class: "muted" }, BRAND.whatsapp)),
       h("a", { class: "btn sm", style: aBtn, target: "_blank", rel: "noopener noreferrer",
@@ -136,14 +141,14 @@ function renderDash() {
       h("a", { class: "btn sec sm", style: aBtn, target: "_blank", rel: "noopener noreferrer", href: BRAND.facebook }, "Facebook page")));
 
   const others = pages.filter((p) => !access[p.id] || status(access[p.id]).k === "expired");
-  const catalog = h("div", { class: "card" }, h("h2", {}, "Pages you can get"),
+  const catalog = h("div", { class: "card" }, h("h2", {}, "Products you can get"),
     others.length ? others.map((p) => h("div", { class: "row" },
       h("div", { class: "grow" }, h("b", {}, p.title), h("div", { class: "muted" }, p.summary || "")),
       h("a", { class: "btn sm", style: aBtn, target: "_blank", rel: "noopener noreferrer",
         href: waLink(`Hello, I want to ${access[p.id] ? "renew" : "buy"} "${p.title}".`) },
         access[p.id] ? "Renew on WhatsApp" : "Buy on WhatsApp"),
       h("a", { class: "btn sec sm", style: aBtn, target: "_blank", rel: "noopener noreferrer", href: BRAND.facebook }, "Facebook page")))
-      : h("p", { class: "muted" }, pages.length ? "You have access to every page." : "No pages published yet."));
+      : h("p", { class: "muted" }, pages.length ? "You have access to every product." : "No products published yet."));
 
   const np = h("input", { type: "password", placeholder: "New password (min 6 characters)", minlength: 6, required: true, autocomplete: "new-password" });
   const np2 = h("input", { type: "password", placeholder: "Type the new password again", minlength: 6, required: true, autocomplete: "new-password" });
@@ -181,7 +186,7 @@ async function openPage(p) {
     }
     $("#reader").classList.remove("hidden");
   } catch {
-    alert("Your access to this page has expired or isn't active.");
+    alert("Your access to this product has expired or isn't active.");
     await load(); renderDash();
   }
 }
