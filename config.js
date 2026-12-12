@@ -29,3 +29,9 @@ export const DEFAULT_BRAND = "study";
 // Password given to new customer accounts you create in the admin panel.
 // Customers are reminded to change it after their first login.
 export const DEFAULT_PASSWORD = "123456";
+
+// Welcome emails are sent from your Google Workspace address through a small Google Apps Script.
+// Paste the "Web app URL" between the quotes after you deploy it. Leave empty = no emails sent.
+export const MAIL = {
+  scriptUrl: ""
+};
